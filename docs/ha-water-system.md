@@ -49,14 +49,11 @@ Starting the system from Winter or Shutdown/Maintenance is a manual step, so the
 
 ## Winter protection
 
-In Winter every load is off, and nothing in Home Assistant turns one on. A load can still be switched on, and here is how long it stays on:
+In Winter every load is off, and nothing in Home Assistant turns one on. If the pump, tank heater, UV lamp, ice maker or UV cooling flush turns on anyway, "Winter Loads Off Immediately" turns it straight back off and sends an alert (D62).
 
-- The tank heater, UV lamp and ice maker are turned straight back off by the pump interlocks, because the pump is off.
-- The pump runs until the safe-off drift correction fires 2 minutes after it turns on.
-- The pump and tank heater relays are exposed to voice: to Assist on the cabin, and to Alexa and Assist on the home Home Assistant, which mirrors them as `switch.cabin_waterpump_power` and `switch.cabin_waterheater_power`.
-- Each relay's physical button works with no interlocks, and so does every device while Home Assistant is down.
+None of the water relays is exposed to a voice assistant, on the cabin or through the home Home Assistant, which mirrors the pump and tank heater as `switch.cabin_waterpump_power` and `switch.cabin_waterheater_power`. The ice maker is on the cabin's Assist for summer use and is caught by the same automation in Winter.
 
-Only the breaker guarantees that nothing turns on. A winter lock is an open item (see [Open questions](#open-questions)).
+Two gaps remain. Each relay's physical button works with no interlocks, and so does every device while Home Assistant is down. Only the breaker guarantees that nothing turns on, so a winter lock is still an open item (see [Open questions](#open-questions)).
 
 ## Away flush
 
@@ -80,6 +77,7 @@ The old spec estimated about 3 gallons per minute through the UV-side valve, so 
 | Prevent heater, ice maker or UV on without pump | If any of them turns on while the pump is off, it is turned straight back off, with an alert. This also catches a device that comes back from unavailable as on. |
 | Pump known off | If the pump is off for 3 minutes in Normal or Shutdown/Maintenance, the heater and ice maker go off, then the UV lamp a minute later, with an alert. |
 | Pump unavailable | If the pump relay is unavailable for 10 minutes outside Winter, an alert says its state can't be verified. Nothing is shut down. |
+| Winter loads off | In Winter, the pump, tank heater, UV lamp, ice maker or UV cooling flush is turned straight back off as soon as it turns on, with an alert. |
 | Safe-off drift | In Away or Winter, if the pump, heater, UV lamp or ice maker stays on for 2 minutes outside an Away flush, the mode is re-applied, with an alert. |
 | Shutdown/Maintenance loads | In Shutdown/Maintenance, if the heater, UV lamp or ice maker stays on for 2 minutes, the mode is re-applied, with an alert. |
 
@@ -157,7 +155,7 @@ Software can't see the tank level. For a seasonal start, keep the mode in Winter
 
 ## Open questions
 
-- **Winter lock.** Winter should mean the water loads can't be turned on at all until someone deliberately leaves Winter. Options include taking the pump and tank heater off voice assistants for the season, turning the pump off as soon as it turns on in Winter (no 2-minute wait), or powering the relays down at the breaker with a check that they are unavailable. Which should the revamp use?
+- **Winter lock.** Winter should mean the water loads can't run at all until someone deliberately leaves Winter. Home Assistant now turns any load straight back off, but the relay buttons and a Home Assistant outage bypass it. Should the revamp power the relays down at the breaker for winter, with an alert if any of them comes back online?
 - **Spin filter flush.** The spin-filter flush controller has no entities on the cabin, but `esphome/spin-filter-controller.yaml` is still there. Is the device still powered and flushing on its own timer, or is the spin filter now flushed by hand?
 - **Two alerts for one offline pump.** The pump unavailable alert and the device offline alert both fire after 10 minutes. Is one of them redundant?
 - **UV bulb life.** The plug flags replacement at 9,000 hours; Home Assistant counts life against 8,760 hours (12 months). Which is meant?
