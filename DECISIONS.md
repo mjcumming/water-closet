@@ -1,8 +1,14 @@
 # Decisions and next steps
 
-Updated: October 6, 2026.
+Updated: December 14, 2026.
 
 ## Decision record
+
+December 14 decisions cover the system in use and the repository:
+
+- **D56 — Repository scope:** This repository is the development home for the whole water closet: the system in use (separate ESPHome relays coordinated by the cabin Home Assistant), the room heat and the A16 replacement. Docs for the system in use are in `docs/`. Its live files stay on the cabin Home Assistant and are copied to `cabin/` in `home-assistant-config`, which holds every cabin file the same way.
+- **D55 — Room heater swing:** The heater relay switches at target ± a swing set from Home Assistant (`Heat Swing`, 0.2–3.0 °C, kept on the device), with 3-minute minimum run and off times. Set to ±1.5 °C to cut relay starts from 86 a day at ±0.2 °C. The swing changes how often the heater cycles, not how much energy it uses. See [docs/room-heat.md](docs/room-heat.md).
+- **D54 — Room heat trial:** Winter 2026-27 tests keeping the room above freezing with one 500 W ceramic heater on the existing THR316D relay, at a 10 °C target chosen for time in a power cut. Only liquids are stored in the room this year, so a freeze would cost little. Energy is estimated from heating time × 500 W and logged with outdoor temperature, for an end-of-season decision on heating the room again.
 
 October 6 operating decisions supersede older modes/frequencies in the historical record below:
 
