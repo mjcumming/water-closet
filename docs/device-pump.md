@@ -1,6 +1,6 @@
 # Well pump relay
 
-An ESP-01 (ESP8266, 1 MB flash) relay board that switches the well pump. ESPHome config: `esphome/water-pump.yaml` on the cabin Home Assistant, with the shared cabin settings from `esphome/packages/common.yaml`. Device name `waterpump`; it was at 192.168.4.45 on 2026-12-14.
+An ESP-01 (ESP8266, 1 MB flash) relay board that switches the well pump. ESPHome config: `esphome/water-pump.yaml` on the cabin Home Assistant, with the shared cabin settings from `esphome/packages/common.yaml`. Device name `waterpump`.
 
 ## Hardware
 

@@ -1,6 +1,6 @@
 # Tank heater relay
 
-An ESP-01 (ESP8266, 1 MB flash) relay board that switches the hot-water tank heater, built the same way as the [pump relay](device-pump.md). ESPHome config: `esphome/water-heater.yaml` on the cabin Home Assistant, with `esphome/packages/common.yaml`. Device name `waterheater`; it was at 192.168.4.24 on 2026-12-14.
+An ESP-01 (ESP8266, 1 MB flash) relay board that switches the hot-water tank heater, built the same way as the [pump relay](device-pump.md). ESPHome config: `esphome/water-heater.yaml` on the cabin Home Assistant, with `esphome/packages/common.yaml`. Device name `waterheater`.
 
 ## Hardware
 

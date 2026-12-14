@@ -1,6 +1,6 @@
 # UV-side flush valve
 
-A Sonoff Basic R2 (ESP8266, 1 MB flash) that opens the flush valve on the UV side of the water path. Water flushed there is drawn through all four Big Blue housings and discharges outside. ESPHome config: `esphome/water-flush-valve.yaml` on the cabin Home Assistant, with `esphome/packages/common.yaml`. Device name `uv-flush-valve`; it was at 192.168.4.39 on 2026-12-14.
+A Sonoff Basic R2 (ESP8266, 1 MB flash) that opens the flush valve on the UV side of the water path. Water flushed there is drawn through all four Big Blue housings and discharges outside. ESPHome config: `esphome/water-flush-valve.yaml` on the cabin Home Assistant, with `esphome/packages/common.yaml`. Device name `uv-flush-valve`.
 
 The valve does two jobs:
 
