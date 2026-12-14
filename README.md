@@ -9,12 +9,11 @@ Everything for the cabin's water closet: the room that holds the well pump, hot-
 
 | Page | What it covers |
 |---|---|
-| [Home Assistant water system](docs/ha-water-system.md) | Modes, Away flush, pump and heater rules, filters and UV, as run by the cabin Home Assistant |
-| [Earlier water system spec](docs/ha-water-system-spec.md) | The behaviour spec written from the home instance; out of date, to be merged into the page above |
+| [Home Assistant water system](docs/ha-water-system.md) | Modes and how they are chosen, the Away flush, interlocks, alerts, filters, UV lamp, dashboard and recovery after a power cut, as run by the cabin Home Assistant |
 | [Room heat](docs/room-heat.md) | Keeping the room above freezing with one 500 W heater: the winter 2026-27 trial and its cost |
-| [Pump relay](docs/device-pump.md), [tank heater relay](docs/device-tank-heater.md), [UV flush valve](docs/device-uv-flush-valve.md), [spin-filter flush valve](docs/device-spin-filter-flush-valve.md) | The ESPHome devices |
+| [Pump relay](docs/device-pump.md), [tank heater relay](docs/device-tank-heater.md), [UV-side flush valve](docs/device-uv-flush-valve.md) | The ESPHome devices with their own pages. The UV lamp and ice maker plugs are covered in the water system page. |
 
-The live files are on the cabin Home Assistant: `packages/water_system_modernized.yaml`, `packages/water_closet_heat_trial.yaml`, the water templates and automations, and the device configs under `esphome/`. Copies are under `cabin/` in the `home-assistant-config` repository. The device pages above were copied from the cabin on 2026-12-14 and may lag it.
+The live files are on the cabin Home Assistant: `packages/water_system_modernized.yaml`, `packages/water_closet_heat_trial.yaml`, the water templates and automations, and the device configs under `esphome/`. Copies are under `cabin/` in the `home-assistant-config` repository. The pages above were checked against those files and the live cabin on 2026-12-14.
 
 ## KC868-A16 controller
 

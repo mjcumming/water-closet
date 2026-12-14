@@ -2,7 +2,7 @@
 
 For AI agents (Claude Code, Codex, Cursor). The same rules apply to people.
 
-This repository is the development home for the cabin water closet: the water system now running through the cabin Home Assistant, the room heat, and the KC868-A16 controller meant to replace the separate relays. Start from [README.md](README.md).
+This repository is public, so it never holds credentials, network addresses, network names or personal details. This repository is the development home for the cabin water closet: the water system now running through the cabin Home Assistant, the room heat, and the KC868-A16 controller meant to replace the separate relays. Start from [README.md](README.md).
 
 ## Where things live
 

@@ -1,366 +1,160 @@
-> Copied from the cabin instance's `/config/water_system_readme.md` on 2026-12-14. The cabin may have changed since.
+# Water system in Home Assistant
 
-# Water System Automation Documentation
+The cabin Home Assistant runs the water system in use: it chooses the mode, sequences the pump, tank heater, UV lamp and ice maker, schedules the Away flush and sends the alerts. Each device is a separate ESPHome relay with no knowledge of the others, so every interlock below lives in Home Assistant. The home Home Assistant takes no part.
 
-## Current Design - 2026-09-20
+The logic is in `packages/water_system_modernized.yaml` on the cabin instance, with status templates in `templates/water_system_status.yaml`, filter and UV life in `templates/big_blue_filters.yaml` and `templates/uv_light_bulb_life.yaml`, and the dashboard in `water_system_dashboard.yaml`. Copies are under `cabin/` in the `home-assistant-config` repository. This page describes those files as of 2026-12-14.
 
-Cabin Home Assistant is the only control brain for the water system. Queen/Home
-HA may provide the Alexa notification path, but Queen must not decide or enforce
-water mode.
+Room heat is separate: [room-heat.md](room-heat.md).
 
-The active implementation lives in `packages/water_system_modernized.yaml`.
-Older water automations still present in `automations.yaml` are retained for
-history/UI reference but have `initial_state: false` and should not be used.
+## Water path
 
-Authoritative modes:
+Pump, spin filter, three Big Blue housings (sediment, polish, carbon), UV sterilizer, then the fourth Big Blue (tannin). Two flush valves discharge outside: one at the spin filter, one on the UV side. The UV-side valve draws water through all four Big Blue housings.
 
-| Mode | Purpose | Pump | UV Light | Hot Water | Ice Maker | Flush |
-|------|---------|------|----------|-----------|-----------|-------|
-| **Normal** | Cabin in use | ON | ON after 60s delay | ON after pump confirmed | ON after pump confirmed | Spin auto-flush and UV cooling enabled |
-| **Away** | Cabin empty, filters exercised | OFF at rest | OFF after 60s delay | OFF | OFF | Twice daily HA scheduled UV-side flush |
-| **Winter** | System winterized / breaker may be off | OFF or unavailable | OFF or unavailable | OFF or unavailable | OFF or unavailable | None |
-| **Shutdown/Maintenance** | Pump pressure available for work | ON | OFF after 60s delay | OFF | OFF | Manual only |
+## Devices
 
-Away mode runs a twice-daily UV-side filter exercise:
+| Device | Home Assistant entity | Page |
+|---|---|---|
+| Well pump relay | `switch.waterpump_power` | [device-pump.md](device-pump.md) |
+| Tank heater relay | `switch.waterheater_power` | [device-tank-heater.md](device-tank-heater.md) |
+| UV lamp (Sonoff S31 plug with power metering) | `switch.uv_light_uv_light_power` | [UV lamp](#uv-lamp) below |
+| Ice maker (Sonoff S31 plug with power metering) | `switch.ice_maker_ice_maker_power` | [Interlocks](#interlocks-and-corrections) below |
+| UV-side flush valve | `switch.uv_water_flush_valve_uv_cooling_enabled`, `button.uv_flush_valve_manual_flush_now` | [device-uv-flush-valve.md](device-uv-flush-valve.md) |
 
-1. Confirm mode is still `Away`.
-2. Turn pump on.
-3. Keep the UV lamp off.
-4. Trigger UV flush for 5 minutes.
-5. Restore UV flush duration to its normal 3 second value.
-6. Turn pump back off and leave UV, hot water, and ice maker off.
+The spin-filter flush controller is no longer in Home Assistant, and nothing flushes the spin filter automatically.
 
-The UV flush valve ESPHome duration range is 1-300 seconds so the ESP device
-times the 5-minute valve run locally. The UV flush path pulls water across the
-four Big Blue filter housings and is the primary anti-stagnation flush while
-the cabin is away. The spin flush is upstream of that filter stack and remains
-available through its normal auto-flush behavior in Normal mode.
+## Modes
 
-Cabin occupancy (`binary_sensor.cabin_occupancy`) is the only automatic water-mode
-signal. Do not use property-wide recent activity, outdoor cameras, or grounds
-motion for water mode.
+`input_select.water_system_mode` holds the mode. Changing it runs `script.water_system_apply_mode`.
 
-Automatic occupancy path:
+| Mode | Use | Pump | Heater and ice maker | UV lamp | UV cooling flush |
+|---|---|---|---|---|---|
+| Normal | Cabin in use | On | On once the pump reports on | On 60 s later, if the mode is still Normal and the pump is on | Enabled |
+| Away | Cabin empty | Off, except during the Away flush | Off | Off after 60 s | Disabled |
+| Winter | Winterized; the breaker may be off | Off | Off | Off after 60 s | Disabled |
+| Shutdown/Maintenance | Work that needs water pressure | On | Off | Off after 60 s | Disabled |
 
-- `Normal` -> `Away` when cabin occupancy has stayed off for **48 hours**.
-  Day trips and other brief vacant periods do not turn the water off.
-- `Away` -> `Normal` when cabin occupancy turns on.
+In Normal the script turns the pump on and waits up to 2 minutes for `switch.waterpump_power` to report on. If it doesn't, nothing else is energized and a "pump not confirmed" alert goes out.
 
-Hard rule: **no automation may set Normal from a fully-off mode.**
-`Winter` and `Shutdown/Maintenance` are never changed by occupancy. Starting
-the plant from Winter (or any fully-off / maintenance state) is **manual only**
-(water dashboard, HA UI, or voice). Occupancy must not override those modes.
+The UV lamp is switched about 60 seconds after the other loads, and only if the mode hasn't changed in the meantime. A quick mode bounce therefore doesn't cycle the lamp.
 
-UV switching is intentionally delayed about 60 seconds after mode changes. This
-avoids rapid UV lamp cycling during mode changes or brief state bounces.
+A real mode change (old and new state differ) sends a notification that lists any offline controllers; in Normal it also gives the UV hours left. Re-applying the same mode, the re-apply at Home Assistant start, and drift corrections don't announce a mode change.
 
-Pump/offline edge cases:
+## Choosing the mode
 
-- If the pump is known OFF for 3 minutes in `Normal` or
-  `Shutdown/Maintenance`, Cabin HA turns off dependent loads and notifies.
-- If the pump controller is unavailable for 10 minutes, Cabin HA notifies but
-  does not infer that the system must be shut down solely from Wi-Fi loss.
-- In `Winter`, unavailable pump/heater states are expected because the breaker
-  may be physically off.
+The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin.
 
-Mode changes and UV/pump safety events send a Home Assistant notification and a
-spoken kitchen Alexa announcement through `notify.cabin_kitchen_announce`.
+Two automations change it from cabin occupancy, and only between Normal and Away:
 
-## System Overview
+- Normal to Away when the cabin occupancy sensor has been off for 48 hours. Day trips don't turn the water off.
+- Away to Normal when cabin occupancy turns on. A running Away flush is stopped first.
 
-This Home Assistant automation system manages a comprehensive water treatment and distribution system located in the water closet area. The system ensures safe, filtered, UV-sterilized water delivery while providing robust safety monitoring and automated controls.
+Winter and Shutdown/Maintenance are never changed by automation. Starting the system from either is a manual step, so the tank can be primed before the heater is allowed on. Property-wide activity, outdoor cameras and grounds motion are not used for the water mode.
 
-## Water System Components
+Both automations trigger on `binary_sensor.cabin_occupancy`, which does not exist on the cabin today (see [Open questions](#open-questions)). The Topomation cabin occupancy sensor is `binary_sensor.cabin_topomation_occupancy_2`.
 
-### Main Components
+## Away flush
 
-1. **Water Pump** - Primary water circulation and pressure system
-2. **UV Water Flush Valve** - UV sterilization system with integrated flush valve control
-3. **Hot Water Heater** - Water heating system for domestic hot water
-4. **UV Light Power** - UV sterilization lamp control and monitoring
-5. **Ice Maker Power** - Ice maker system control and power management
+Away is off at rest. At `input_datetime.water_away_flush_morning` (03:00) and `input_datetime.water_away_flush_afternoon` (15:00), `script.water_system_run_away_flush` runs if the mode is still Away:
 
-### Big-Blue Filter Stack
+1. Set `input_boolean.water_system_away_flush_active` on.
+2. Turn the heater, ice maker, UV lamp and UV cooling flush off.
+3. Turn the pump on and wait up to 2 minutes for it to report on.
+4. If the mode is still Away and the pump is on, set the UV flush valve's duration to 300 s, press its flush button and wait 5 minutes 5 seconds. The valve times the run itself. If the valve's maximum duration were below 300 s, the script would run ten 30-second flushes instead.
+5. Put the valve's duration back to its value before the run.
+6. Turn the pump off and clear the flush flag.
 
-Current cartridge order, upstream to downstream:
+If the pump doesn't confirm or the mode changed, the flush is skipped with an alert and the pump is turned off. A watchdog turns the pump off and clears the flag if the flag stays on for 20 minutes.
 
-1. **BB #1 Sediment** - Pentair DGD-7525-20 dual-gradient sediment filter (75→25 µm)
-2. **BB #2 Polish** - Pentair DGD-5005-20 dual-gradient sediment filter (50→5 µm)
-3. **BB #3 Carbon** - Pentair Pentek GAC-20BB carbon cartridge
-4. **BB #4 Tannin** - Max Water 20" × 4.5" tannin-reduction resin cartridge
+The old spec estimated about 3 gallons per minute through the UV-side valve, so about 15 gallons per run. That figure hasn't been measured.
 
-Current set installed: **2026-05-29**.
+## Interlocks and corrections
 
-### Technical Specifications
+| Automation | What it does |
+|---|---|
+| Prevent heater, ice maker or UV on without pump | If any of them turns on while the pump is off, it is turned straight back off, with an alert. This also catches a device that comes back from unavailable as on. |
+| Pump known off | If the pump is off for 3 minutes in Normal or Shutdown/Maintenance, the heater and ice maker go off, then the UV lamp a minute later, with an alert. |
+| Pump unavailable | If the pump relay is unavailable for 10 minutes outside Winter, an alert says its state can't be verified. Nothing is shut down. |
+| Safe-off drift | In Away or Winter, if the pump, heater, UV lamp or ice maker stays on for 2 minutes outside an Away flush, the mode is re-applied, with an alert. |
+| Shutdown/Maintenance loads | In Shutdown/Maintenance, if the heater, UV lamp or ice maker stays on for 2 minutes, the mode is re-applied, with an alert. |
 
-- **Integration**: ESPHome (ESP01_1M microcontrollers)
-- **Manufacturer**: Espressif
-- **Network**: 192.168.6.x subnet
-- **UV System**: UV Pure Cactus 9 (12-month bulb replacement cycle)
-- **Normal UV Power Draw**: ~80W (healthy operation), >50W indicates bulbs OK
-- **Location**: Water Closet area
+Nothing corrects drift in Normal. A load that is off in Normal stays off until someone turns it on or the mode is applied again; automation never energizes the system to fix drift.
 
-## System Modes
+The ice maker plug has its own seasonal lockout. From October to April it turns itself back off when switched on from Home Assistant, unless `select.ice_maker_season_mode` is set to Override (Emergency), and it switches off at midnight on October 1. Its physical button bypasses the lockout.
 
-The water system operates in 4 distinct modes: **Normal**, **Away**,
-**Winter**, and **Shutdown/Maintenance**. The older `Closed`, `Maintenance`, and
-`Watering` modes have been retired.
+## Alerts
 
-## Safety Features
+`script.water_system_notify` sends every alert as a persistent notification and through `notify.notify`. When `notify.cabin_kitchen_announce` is available it also speaks the message on the cabin kitchen Echo.
 
-### Core Safety Rules
+| Alert | When |
+|---|---|
+| Mode change | Real change of `input_select.water_system_mode` |
+| Pump not confirmed | Normal requested and the pump didn't report on within 2 minutes |
+| Away flush skipped, Away flush watchdog | See [Away flush](#away-flush) |
+| Heater, ice maker or UV blocked; pump off; pump unavailable; drift corrected; maintenance load corrected | See [Interlocks](#interlocks-and-corrections) |
+| Device offline | Pump, UV lamp, heater, ice maker or UV flush valve unavailable for 10 minutes, outside Winter. Nothing is shut down. |
+| UV issue | UV health alarm on for 1 minute, bulb replacement due, or UV power below 50 W for 2 minutes while the lamp is on |
 
-1. **Delayed UV Switching**: Mode changes wait about 60 seconds before setting the UV lamp state.
-2. **Pump Gate**: Normal mode turns heater and ice maker on only after the pump is confirmed ON.
-3. **Away Safe-Off**: Away mode keeps pump, UV, heater, and ice maker OFF except during the scheduled flush.
-4. **Winter Physical Safety**: Pump/heater unavailable states are expected in Winter because the breaker may be off.
-5. **Pump Known-Off Protection**: If pump is known OFF for 3 minutes in a pump-required mode, dependent loads are turned off.
-6. **Pump Offline Policy**: Pump/controller unavailable alerts notify but do not infer a shutdown solely from Wi-Fi loss.
-7. **UV Health Alerts**: UV health alarm, bulb due, and low power while UV is ON notify HA and announce on kitchen Alexa.
+`binary_sensor.water_system_device_offline` is on while any of those five devices is unavailable.
 
-### Hot Water Heater Recovery Policy
+In Winter the breaker may be off, so unavailable pump and heater states are expected and the offline alerts are suppressed.
 
-Home Assistant **Water System Mode** is authoritative for heater intent:
+## Filters
 
-| Mode | Heater desired power | After power fail / reboot |
-|------|----------------------|-------------------------|
-| **Normal** | ON (via startup/reconcile automations) | HA turns pump on, waits for pump ON, then turns heater ON; ESP relay follows after boot grace + pump gate |
-| **Away**, **Winter**, **Shutdown/Maintenance** | OFF | Mode automations keep heater off |
-| **HA unavailable** | OFF on device unless physical button used | Physical button is fully manual (no checks) |
+| Housing | Cartridge | Expected life | Change date | Life remaining |
+|---|---|---|---|---|
+| BB #1 sediment | Pentair DGD-7525-20 (75→25 µm) | 730 days | `input_datetime.bb1_sediment_changed` | `sensor.bb1_sediment_life_remaining` |
+| BB #2 polish | Pentair DGD-5005-20 (50→5 µm) | 730 days | `input_datetime.bb2_polish_changed` | `sensor.bb2_polish_life_remaining` |
+| BB #3 carbon | Pentair Pentek GAC-20BB | 365 days | `input_datetime.bb3_carbon_changed` | `sensor.bb3_carbon_life_remaining` |
+| BB #4 tannin | Max Water 20" × 4.5" tannin-reduction resin | 730 days | `input_datetime.bb4_tannin_changed` | `sensor.bb4_tannin_life_remaining` |
 
-**Seasonal startup:** Keep mode **Winter** or **Shutdown/Maintenance** until the tank is primed, then set **Normal**. Do not rely on restored heater state during fill.
+All four cartridges were installed on 2026-05-29. Life remaining counts down linearly from the change date; there is no flow meter. When you change a cartridge, set its date on the dashboard.
 
-See [device-tank-heater.md](device-tank-heater.md) for ESP relay logic and physical button behavior.
+The automation "Filter Life Warning - Normal Mode Only" in `automations.yaml` would alert when a filter stays below 10 % for 24 hours in Normal. It is turned off.
 
-### UV Bulb Health Monitoring
+## UV lamp
 
-- **Normal Operation**: >50W power consumption
-- **Warning Threshold**: <50W when system should be active (Normal mode only)
-- **Replacement Schedule**: Every 12 months (8,760 hours)
-- **Health Status**: Calculated as percentage of expected 80W nominal draw
-- **Protection**: UV state changes are delayed after mode changes to reduce rapid cycling.
+The lamp is a UV Pure Cactus 9 on a Sonoff S31 plug (`esphome/uv-light.yaml`). It draws about 80 W when healthy.
 
-## Voice Control
+- `binary_sensor.uv_light_uv_light_health_alarm` turns on when the lamp is switched on but draws under 40 W for 30 seconds, once the plug has been up for 2 minutes.
+- `sensor.uv_light_total_operating_hours` is counted on the plug, one hour for each hour the relay is on, and saved to flash once a day.
+- `binary_sensor.uv_light_uv_bulb_replacement_due` turns on at 9,000 hours.
+- `sensor.uv_bulb_life_remaining` is the percentage left of 8,760 hours, computed in Home Assistant.
+- `sensor.uv_light_uv_light_health_status` is power as a percentage of 80 W while the lamp is on.
 
-The system supports voice commands through Home Assistant's voice integration:
+After replacing the bulb, use **Reset UV Hours** on the dashboard, which sets `number.uv_light_set_operating_hours` to 0. The plug's button toggles the lamp.
 
-### Voice Commands
-- **"Hey Google, set water system mode to Normal"**
-- **"Hey Google, set water system mode to Away"**
-- **"Hey Google, set water system mode to Winter"**
-- **"Hey Google, set water system mode to Shutdown/Maintenance"**
+## Dashboard
 
-### Implementation
-- Uses `input_select.water_system_mode` entity directly
-- No additional scripts required
-- Works with Google Assistant, Amazon Alexa, and other voice platforms
-- Minimal configuration and maintenance
+The Water System dashboard (`water-system`) has:
 
-## System Controls
+- the mode, the occupancy sensor and a short summary of the modes
+- "What the system is doing": `sensor.water_pump_status`, `sensor.water_uv_status`, `sensor.water_heater_status` and `sensor.water_ice_maker_status`, which compare each relay with what the mode wants (for example "Off — waiting for pump", "UV delay — turning on", "On — mode wants OFF")
+- the four relays, tap to toggle
+- UV health and the hour reset, filter change dates and cartridge part numbers
+- Away flush times and the flush flag, the UV flush valve settings and manual flush
+- the water closet room heater thermostat
+- a Diagnostics view with Wi-Fi signal for each device, the device-offline sensor and the ice maker cycle count
 
-### Manual Controls
+Toggling a relay is an override; the interlocks and drift corrections above still apply.
 
-- **Mode Selection**: Use Home Assistant UI or voice commands
-- **Individual Device Controls**: Available through Home Assistant interface
-- **Filter Life Dashboard**: Monitor and update filter replacement dates
+## After a power cut or device loss
 
-### Automated Features
+Each relay keeps its own state across a power cut. The pump, heater and ice maker restore their last state (off if none is saved), the UV lamp restores its last state (on if none is saved), and the flush valve always starts closed. The ice maker's seasonal lockout still applies.
 
-- Mode-specific device control with delayed UV switching
-- Low-UV-power alerts in Normal mode only
-- Device-offline detection with Winter-mode suppression
-- Away-mode scheduled UV-side flush via HA script and ESPHome timed valve runs
-- Power consumption monitoring
-- Startup/shutdown sequencing with UV protection
-- Hot-water tank fill verification process
-- UV bulb life tracking (hours + health-percentage)
+When Home Assistant starts, it waits 20 seconds and re-applies the stored mode without announcing it. In Normal that means pump first, then heater and ice maker once the pump reports on, then the UV lamp. In the other modes the loads are set as the mode requires.
 
-## Safety Notifications
+Nothing re-applies the mode when a single device reconnects while Home Assistant keeps running. The automations "Water Heater: Reconcile on Pump On" and "Reconcile on Device Online" were never enabled and were deleted on 2026-12-14. A heater, ice maker or UV lamp that comes back on while the pump is off is turned off by the interlocks, and in Away and Winter the drift correction catches anything left on.
 
-### Normal Mode Alerts (App Notifications)
+If Home Assistant is down, the devices hold their states and their physical buttons work with no interlocks.
 
-- UV Light power consumption below threshold
-- UV Light health alarm triggers
-- Filter life below 10% remaining
-- System component failures
-- Hot water tank verification timeout
+Software can't see the tank level. For a seasonal start, keep the mode in Winter or Shutdown/Maintenance until the tank is full, then set Normal.
 
-### Critical Alerts (All Modes)
+## Open questions
 
-- Any device goes offline
-- System component failures
-- Emergency shutdown events
-
-### Maintenance Reminders
-
-- UV bulb replacement (annual)
-- Filter maintenance schedules
-- System health checks
-
-## Away Mode Integration
-
-When `input_select.water_system_mode` is set to "Away":
-
-- Water system enters minimal operation mode
-- On-device flush controllers can maintain line health when enabled
-- UV light remains OFF during flushes
-- Cabin occupancy on restores **Away → Normal**
-- Cabin occupancy does **not** restore Winter or Shutdown/Maintenance to Normal
-
-## File Structure
-
-Active water-system logic lives in `packages/water_system_modernized.yaml`.
-The disabled legacy mode, safety, and UV-warning automations were removed from `automations.yaml`. Filter-life warning and the heater-reconnect recovery automations are still there, with `initial_state: false`.
-
-| id/script | Purpose |
-|----|---------|
-| `script.water_system_apply_mode` | Apply Normal, Away, Winter, or Shutdown/Maintenance |
-| `script.water_system_run_away_flush` | Pump + 5m UV-side flush |
-| `script.water_system_notify` | HA notification and kitchen Alexa announcement |
-| `water_system_modernized_apply_selected_mode` | Apply and announce real mode changes |
-| `water_system_modernized_topomation_away` | Normal -> Away after `binary_sensor.cabin_occupancy` stays off for 48 hours |
-| `water_system_modernized_topomation_return_normal` | Away -> Normal when cabin occupancy turns on. Never from Winter or Shutdown/Maintenance |
-| `water_system_modernized_scheduled_away_flush` | Twice daily Away UV-side flush |
-| `water_system_modernized_pump_known_off_protect_dependents` | Pump known OFF protection |
-| `water_system_modernized_pump_unavailable_alert` | Pump offline notification without forced shutdown |
-| `water_system_modernized_uv_error_alert` | UV issue notification and Alexa announcement |
-## Entities Used
-
-### Input Selects
-
-- `input_select.water_system_mode` - Water-system operating mode (`Normal`, `Away`, `Winter`, `Shutdown/Maintenance`).
-
-### Water System Devices (ESPHome)
-
-- `switch.waterpump_power` - Main water pump control
-- `switch.uv_light_uv_light_power` - UV sterilization light
-- `switch.waterheater_power` - Hot water heater desired power
-- `switch.ice_maker_ice_maker_power` - Ice maker power control
-- `switch.uv_water_flush_valve_uv_cooling_enabled` - UV flush on-device auto-flush control
-
-### Sensors
-
-- Power consumption sensors for all devices
-- WiFi signal strength monitoring
-- System status and health indicators
-- UV light health alarm and status sensors
-- `sensor.uv_light_total_operating_hours` – cumulative UV lamp hours
-- `sensor.uv_light_uv_light_health_status` – calculated bulb-life percentage
-- `sensor.ice_maker_total_cycles_completed` – lifetime ice-maker cycles
-- `binary_sensor.cabin_occupancy` – cabin occupied/vacant; only automatic water-mode input (Away after 48 hours vacant)
-- `binary_sensor.flatrockpoint_recent_activity` – property activity linger; weather alerts only, not water mode
-
-## Usage Instructions
-
-### Normal Operation
-
-1. Set `Water System Mode` to **Normal** when you arrive, or let cabin occupancy restore **Away → Normal**. Pump turns on first; heater and ice maker wait for pump confirmation; UV turns on after the mode-change delay.
-2. Set **Away** when leaving for a long stretch, or let the cabin stay vacant for **48 hours** to move **Normal → Away**. Brief unoccupied periods do not shut the water off. The system is off at rest and runs the scheduled filter exercise twice daily.
-3. Set **Winter** for seasonal shutdown/winterized state. Pump/heater devices may be physically de-powered at the breaker and unavailable states are expected. Occupancy will not take the system out of Winter — set Normal yourself when the plant is ready.
-4. Set **Shutdown/Maintenance** for pump-only maintenance work. Occupancy will not exit this mode.
-
-### Mode Transitions
-
-- **Cabin occupancy**: The cabin going vacant does **not** immediately turn
-  water off. `binary_sensor.cabin_occupancy` must stay off for **48 hours**
-  before **Normal → Away**. Occupied cabin moves **Away → Normal** only.
-- **Off → Normal is never automatic**: If the mode is **Winter** or
-  **Shutdown/Maintenance**, occupancy does nothing. Set **Normal** from the
-  water dashboard, HA UI, or voice. There is no Home Assistant rule that
-  turns a fully-off water system to Normal.
-- **Not used for water mode**: `binary_sensor.flatrockpoint_recent_activity`
-  (property linger / cameras). That sensor remains for weather alerts only.
-- **UV Protection**: Mode changes wait about 60 seconds before setting UV state.
-- **Sequenced Startup**: Normal mode starts pump first, then heater/ice maker, then UV.
-- **Manual Override**: Individual device controls remain visible, but safe-off and pump-gate automations may correct unsafe states.
-
-### Emergency Procedures
-
-1. **Immediate Shutdown**: Set mode to `Winter`.
-2. **Device Failure**: The system notifies and isolates dependent loads when pump state is known unsafe.
-3. **Power Outage**: In **Normal**, HA re-applies mode on start and gates heater/ice maker behind pump confirmation. Use **Winter** or **Shutdown/Maintenance** during seasonal priming until the tank is ready.
-
-### Shutdown/Maintenance Mode
-
-1. **When to Use**: Replacing filters, UV lamp work, flushing lines manually, or other maintenance requiring pump pressure.
-2. **What Happens**: Pump stays ON; heater, ice maker, UV, and auto-flush helpers stay OFF.
-3. **Exit**: Set mode back to **Normal**, **Away**, or **Winter**.
-## Future Enhancements
-
-### Planned Features
-
-- Flow rate monitoring for filter life optimization
-- Advanced scheduling for away mode operations
-- Integration with weather data for freeze protection
-- Automated filter flush scheduling optimization
-
-### Considerations for Expansion
-
-- Addition of flow sensors for leak detection and filter life tracking
-- Temperature monitoring for freeze protection
-- Integration with home energy management
-- Sprinkler system selective operation during watering mode
-
-## Troubleshooting
-
-### Common Issues
-
-1. **UV Light Health Alarm**: Check power consumption, replace bulbs if <50W
-2. **Device Offline**: Check network connectivity and device power
-3. **Hot Water Tank Verification**: Ensure adequate fill time (5+ minutes)
-4. **UV Protection Delay**: Normal 5-minute delay when changing modes
-
-### Support Information
-
-- ESPHome device logs available through Home Assistant
-- Power consumption trends monitored for predictive maintenance
-- Message history available in automation traces
-
-## Important Notes
-
-- **Filter Flushing**: Away UV-side flush is scheduled by HA and timed locally by the ESPHome flush button
-- **Power Thresholds**: UV light >50W indicates healthy bulbs
-- **Network Requirements**: Devices require stable 192.168.6.x connectivity
-- **Manual Overrides**: Available on individual devices for emergency access
-- **UV Protection**: Delayed mode switching reduces rapid UV cycling
-
-## Warranty and Compliance
-
-- UV Pure Cactus 9 system requires annual bulb replacement for warranty compliance
-- ESPHome devices provide local control and monitoring
-- All automations designed for UI compatibility and editing
-- System meets residential water treatment safety standards
-
-### Flush Controllers
-
-The spin-filter controller and the cabin water-pressure monitor have been removed. The UV flush is handled by ESPHome using local interval and duration settings. Home Assistant enables or disables that flush helper and can trigger the manual flush button; it does not drive the valve relay directly.
-
-### Big-Blue Filter Cartridges & Part Numbers
-
-- **BB #1 Sediment**: 20″ × 4.5″ Pentair **DGD-7525-20** dual-gradient sediment filter (75→25 µm). Typical life: 2 summers (730 d). Helper: `input_datetime.bb1_sediment_changed`. Sensor: `sensor.bb1_sediment_life_remaining`.
-- **BB #2 Polish**: 20″ × 4.5″ Pentair **DGD-5005-20** dual-gradient sediment filter (50→5 µm). Typical life: 2 summers. Helper: `input_datetime.bb2_polish_changed`. Sensor: `sensor.bb2_polish_life_remaining`.
-- **BB #3 Carbon**: 20″ × 4.5″ Pentair Pentek **GAC-20BB** carbon cartridge. Typical life: 1 summer. Helper: `input_datetime.bb3_carbon_changed`. Sensor: `sensor.bb3_carbon_life_remaining`.
-- **BB #4 Tannin**: 20″ × 4.5″ Max Water **20" × 4.5" Tannin Reduction Resin** cartridge. Typical life: 2 summers. Helper: `input_datetime.bb4_tannin_changed`. Sensor: `sensor.bb4_tannin_life_remaining`.
-
-**Filter Life Tracking**: Time-based system using installation dates. Life remaining calculated as percentage of expected lifespan.
-
-**Replacement Triggers**:
-
-- Time-based: Days since installation
-- Visual inspection: Manual override when filters appear dirty
-- Water quality: If water quality sensors are added
-
-Whenever you replace a cartridge, open the **Filter Life** card on the dashboard and update the *Last Changed* date. The corresponding *Life Remaining %* resets to 100 % and counts down automatically.
-
-### Filter-Replacement Notifications
-
-Filter life warnings (`filter_life_warning_normal_only.yaml`) trigger when any filter is below 10% life remaining for 24 hours in Normal mode only.
-
----
-
-**Document Version**: 2.2
-**Last Updated**: 2026-09-20
-**System Version**: Home Assistant with ESPHome Integration
-**Automation Compatibility**: UI Editor Compatible
-**UV Protection**: delayed mode switching
-**Mode-Based**: 4 operating modes with voice control
+- **Occupancy sensor missing.** Both occupancy automations and the dashboard use `binary_sensor.cabin_occupancy`, which doesn't exist on the cabin, so neither automation can fire. Normal to Away last ran on 2026-09-04 and Away to Normal on 2026-09-20. Should they use `binary_sensor.cabin_topomation_occupancy_2`, which the "Cabin last occupied stamp" automation already uses?
+- **Spin filter flush.** The spin-filter flush controller has no entities on the cabin, but `esphome/spin-filter-controller.yaml` is still there. Is the device still powered and flushing on its own timer, or is the spin filter now flushed by hand?
+- **Two alerts for one offline pump.** The pump unavailable alert and the device offline alert both fire after 10 minutes. Is one of them redundant?
+- **UV bulb life.** The plug flags replacement at 9,000 hours; Home Assistant counts life against 8,760 hours (12 months). Which is meant?
+- **Filter life warning.** The automation is off. Should filter alerts be on?
+- **Voice.** The old page described voice commands for the mode, but the mode isn't exposed to any voice assistant on the cabin. Is voice control wanted?
+- **Kitchen announcements.** `notify.cabin_kitchen_announce` was unavailable on 2026-12-14, so alerts weren't being spoken. Is that expected while the cabin is empty?

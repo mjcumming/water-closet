@@ -1,82 +1,45 @@
-> Copied from the cabin instance's `/config/esphome/README_water_flush_valve.md` on 2026-12-14. The cabin may have changed since.
+# UV-side flush valve
 
-# UV Water Cooling Flush Valve Controller
+A Sonoff Basic R2 (ESP8266, 1 MB flash) that opens the flush valve on the UV side of the water path. Water flushed there is drawn through all four Big Blue housings and discharges outside. ESPHome config: `esphome/water-flush-valve.yaml` on the cabin Home Assistant, with `esphome/packages/common.yaml`. Device name `uv-flush-valve`; it was at 192.168.4.39 on 2026-12-14.
 
-ESPHome configuration for automated UV sterilizer cooling flushes on a SONOFF Basic R2.
+The valve does two jobs:
 
-## Device Information
+- In Normal, short timed flushes (3 s every 120 minutes by default) keep fresh water moving through the UV sterilizer so the water in it doesn't overheat. Home Assistant turns this on and off with the UV Cooling Enabled switch.
+- In Away, Home Assistant's Away flush sets a 300 s duration and presses the flush button twice a day to exchange the water in the filter housings. See [ha-water-system.md](ha-water-system.md).
 
-- **Device**: SONOFF Basic R2 10A
-- **Microcontroller**: ESP8266 (1MB Flash)
-- **Configuration File**: `water-flush-valve.yaml`
-- **Purpose**: Prevent UV sterilizer overheating through periodic circulation
-
-## Features
-
-- **On-device scheduling**: Flushes on a configurable interval when UV Cooling is enabled
-- **Manual flush**: Physical button or Home Assistant button
-- **No direct valve switch in HA**: Relay is internal; flushes are always timed
-- **Boot state**: Relay always OFF after power-up
-- **Bi-color LED**: Red follows relay; blue shows WiFi status
-
-## Hardware (SONOFF Basic R2)
+## Hardware
 
 | Pin | Function |
-|-----|----------|
-| GPIO12 | Relay (red LED follows relay in hardware) |
-| GPIO13 | Blue LED (software, active-low) |
-| GPIO0 | Manual flush button |
+|---|---|
+| GPIO12 | Valve relay; the red LED follows it in hardware |
+| GPIO13 | Blue LED (active low) |
+| GPIO0 | Push button |
 
-Red is **not** controlled from GPIO1. When the relay is on, the LED is red.
-
-## LED Indicator
-
-| State | Appearance |
-|-------|------------|
-| Flushing | Solid red (relay on, blue off) |
-| WiFi connected, idle | Solid blue |
-| WiFi disconnected, idle | Flashing blue |
-
-## Home Assistant Entities
+## Home Assistant entities
 
 | Entity | Purpose |
-|--------|---------|
-| `switch.uv_water_flush_valve_uv_cooling_enabled` | Enable/disable auto-flush |
-| `number.uv_water_flush_valve_flush_interval` | Minutes between auto-flushes (30–180, default 120) |
-| `number.uv_water_flush_valve_flush_duration` | Seconds per flush (1-300, default 3) |
-| `button.uv_water_flush_valve_manual_flush_now` | Run one flush now |
+|---|---|
+| `switch.uv_water_flush_valve_uv_cooling_enabled` | Turns the timed cooling flushes on or off |
+| `number.uv_water_cooler_flush_interval` | Minutes between cooling flushes, 30–180 in steps of 10, default 120 |
+| `number.uv_water_flush_valve_flush_duration` | Seconds per flush, 1–300, default 3. Used by both the timed flushes and the flush button. |
+| `button.uv_flush_valve_manual_flush_now` | One flush now, for the set duration |
 
-Diagnostics from `common.yaml`: WiFi signal, uptime, IP, restart button.
+Diagnostics come from `common.yaml` (`sensor.uv_flush_valve_uv_flush_valve_wifi_signal`, uptime, IP address and so on). The device also reports `binary_sensor.uv_flush_valve_uv_flush_valve_status`, which is not in the current config.
 
-## Operation
+The relay itself is internal, so Home Assistant can't hold the valve open: every flush is timed on the device and ends on its own.
 
-1. Turn on **UV Cooling Enabled** for automatic flushes.
-2. Set **Flush Interval** and **Flush Duration** as needed.
-3. Use **Manual Flush Now** or the physical button for an immediate flush.
-4. Water-system mode automations can still enable/disable UV Cooling; they do not drive the relay directly.
+## Button and LEDs
 
-## Installation
+The button runs one flush for the set duration. A flush started while another is running restarts the timer. While flushing, the LED is red and the blue LED is off. When idle, blue is steady with Wi-Fi and blinks once a second without it.
 
-```bash
-esphome run water-flush-valve.yaml
-```
+## After a restart
 
-Uses `secrets.yaml` via `common.yaml` for WiFi and API keys. OTA target IP: `192.168.6.94` (see `device_ip` substitution).
+- The valve always starts closed.
+- The interval and duration go back to 120 minutes and 3 s; they are not saved.
+- UV Cooling Enabled restores its last state (on if none is saved).
+- The interval timer starts again from boot, so the first cooling flush comes one interval after a restart.
+- The API reboot timeout is off, so the device keeps running its timed flushes without Home Assistant.
 
-## Flash / Persistence
+## Notes
 
-Nothing critical is stored in flash for flush history:
-
-- No total flush counter
-- No last-flush timestamp across reboots (schedule restarts after power loss)
-- Relay always starts OFF
-- Interval/duration numbers reset to defaults on reboot unless you re-add `restore_value`
-
-## Troubleshooting
-
-- **Solid red**: Valve relay is on (flushing)
-- **Flashing blue**: WiFi problem while idle
-- **Solid blue**: Connected and idle
-- **No auto-flush**: Check UV Cooling Enabled and flush interval
-
-Logs: `esphome logs water-flush-valve.yaml` or device web UI.
+The config's `use_address` for OTA uploads points at an old network; on 2026-12-14 the device was on the current cabin network at a different address. Correct the address before the next OTA upload, or the upload will look for the wrong host.
