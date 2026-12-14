@@ -41,16 +41,22 @@ A real mode change (old and new state differ) sends a notification that lists an
 
 ## Choosing the mode
 
-The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin.
+The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin, and no automation changes it.
 
-Two automations change it from cabin occupancy, and only between Normal and Away:
+Two automations used to move between Normal and Away from cabin occupancy. They triggered on `binary_sensor.cabin_occupancy`, which no longer existed, so they last ran in September 2026. They were deleted on 2026-12-14 ahead of the water system revamp (D61).
 
-- Normal to Away when the cabin occupancy sensor has been off for 48 hours. Day trips don't turn the water off.
-- Away to Normal when cabin occupancy turns on. A running Away flush is stopped first.
+Starting the system from Winter or Shutdown/Maintenance is a manual step, so the tank can be primed before the heater is allowed on.
 
-Winter and Shutdown/Maintenance are never changed by automation. Starting the system from either is a manual step, so the tank can be primed before the heater is allowed on. Property-wide activity, outdoor cameras and grounds motion are not used for the water mode.
+## Winter protection
 
-Both automations trigger on `binary_sensor.cabin_occupancy`, which does not exist on the cabin today (see [Open questions](#open-questions)). The Topomation cabin occupancy sensor is `binary_sensor.cabin_topomation_occupancy_2`.
+In Winter every load is off, and nothing in Home Assistant turns one on. A load can still be switched on, and here is how long it stays on:
+
+- The tank heater, UV lamp and ice maker are turned straight back off by the pump interlocks, because the pump is off.
+- The pump runs until the safe-off drift correction fires 2 minutes after it turns on.
+- The pump and tank heater relays are exposed to voice: to Assist on the cabin, and to Alexa and Assist on the home Home Assistant, which mirrors them as `switch.cabin_waterpump_power` and `switch.cabin_waterheater_power`.
+- Each relay's physical button works with no interlocks, and so does every device while Home Assistant is down.
+
+Only the breaker guarantees that nothing turns on. A winter lock is an open item (see [Open questions](#open-questions)).
 
 ## Away flush
 
@@ -127,7 +133,7 @@ After replacing the bulb, use **Reset UV Hours** on the dashboard, which sets `n
 
 The Water System dashboard (`water-system`) has:
 
-- the mode, the occupancy sensor and a short summary of the modes
+- the mode and a short summary of the modes
 - "What the system is doing": `sensor.water_pump_status`, `sensor.water_uv_status`, `sensor.water_heater_status` and `sensor.water_ice_maker_status`, which compare each relay with what the mode wants (for example "Off — waiting for pump", "UV delay — turning on", "On — mode wants OFF")
 - the four relays, tap to toggle
 - UV health and the hour reset, filter change dates and cartridge part numbers
@@ -151,7 +157,7 @@ Software can't see the tank level. For a seasonal start, keep the mode in Winter
 
 ## Open questions
 
-- **Occupancy sensor missing.** Both occupancy automations and the dashboard use `binary_sensor.cabin_occupancy`, which doesn't exist on the cabin, so neither automation can fire. Normal to Away last ran on 2026-09-04 and Away to Normal on 2026-09-20. Should they use `binary_sensor.cabin_topomation_occupancy_2`, which the "Cabin last occupied stamp" automation already uses?
+- **Winter lock.** Winter should mean the water loads can't be turned on at all until someone deliberately leaves Winter. Options include taking the pump and tank heater off voice assistants for the season, turning the pump off as soon as it turns on in Winter (no 2-minute wait), or powering the relays down at the breaker with a check that they are unavailable. Which should the revamp use?
 - **Spin filter flush.** The spin-filter flush controller has no entities on the cabin, but `esphome/spin-filter-controller.yaml` is still there. Is the device still powered and flushing on its own timer, or is the spin filter now flushed by hand?
 - **Two alerts for one offline pump.** The pump unavailable alert and the device offline alert both fire after 10 minutes. Is one of them redundant?
 - **UV bulb life.** The plug flags replacement at 9,000 hours; Home Assistant counts life against 8,760 hours (12 months). Which is meant?
