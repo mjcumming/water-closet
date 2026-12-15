@@ -41,7 +41,7 @@ A real mode change (old and new state differ) sends a notification that lists an
 
 ## Choosing the mode
 
-The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin, and no automation changes it.
+The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin, and no automation changes it. A cabin-wide mode that sets the water mode is decided but not yet built (D63).
 
 Two automations used to move between Normal and Away from cabin occupancy. They triggered on `binary_sensor.cabin_occupancy`, which no longer existed, so they last ran in September 2026. They were deleted on 2026-12-14 ahead of the water system revamp (D61).
 
@@ -155,7 +155,7 @@ Software can't see the tank level. For a seasonal start, keep the mode in Winter
 
 ## Open questions
 
-- **Winter lock.** Winter should mean the water loads can't run at all until someone deliberately leaves Winter. Home Assistant now turns any load straight back off, but the relay buttons and a Home Assistant outage bypass it. Should the revamp power the relays down at the breaker for winter, with an alert if any of them comes back online? The cabin-wide closed state that sets Winter is proposed as ADR-005 in `home-assistant-config`.
+- **Winter lock.** Winter should mean the water loads can't run at all until someone deliberately leaves Winter. Home Assistant now turns any load straight back off, but the relay buttons and a Home Assistant outage bypass it. Should the revamp power the relays down at the breaker for winter, with an alert if any of them comes back online? The cabin-wide mode (In use, Away, Winter) that sets the water mode is ADR-005 in `home-assistant-config`.
 - **Spin filter flush.** The spin-filter flush controller has no entities on the cabin, but `esphome/spin-filter-controller.yaml` is still there. Is the device still powered and flushing on its own timer, or is the spin filter now flushed by hand?
 - **Two alerts for one offline pump.** The pump unavailable alert and the device offline alert both fire after 10 minutes. Is one of them redundant?
 - **UV bulb life.** The plug flags replacement at 9,000 hours; Home Assistant counts life against 8,760 hours (12 months). Which is meant?
