@@ -41,7 +41,7 @@ A real mode change (old and new state differ) sends a notification that lists an
 
 ## Choosing the mode
 
-The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin, and no automation changes it. A cabin-wide mode that sets the water mode is decided but not yet built (D63).
+The mode is set by hand from the Water System dashboard or the Home Assistant UI. It isn't exposed to any voice assistant on the cabin, and no automation changes it. The cabin mode (In use, Away, Winter) sets the water mode, and holds it in Winter (D63).
 
 Two automations used to move between Normal and Away from cabin occupancy. They triggered on `binary_sensor.cabin_occupancy`, which no longer existed, so they last ran in September 2026. They were deleted on 2026-12-14 ahead of the water system revamp (D61).
 
@@ -52,6 +52,8 @@ Starting the system from Winter or Shutdown/Maintenance is a manual step, so the
 In Winter every load is off, and nothing in Home Assistant turns one on. If the pump, tank heater, UV lamp, ice maker or UV cooling flush turns on anyway, "Winter Loads Off Immediately" turns it straight back off and sends an alert (D62).
 
 None of the water relays is exposed to a voice assistant, on the cabin or through the home Home Assistant, which mirrors the pump and tank heater as `switch.cabin_waterpump_power` and `switch.cabin_waterheater_power`. The ice maker is on the cabin's Assist for summer use and is caught by the same automation in Winter.
+
+While the cabin mode is Winter, the water mode can't be changed: any change is put back to Winter. A water load on in Winter also raises a Homeostatic alert, and the room is watched for falling below 5 °C.
 
 Two gaps remain. Each relay's physical button works with no interlocks, and so does every device while Home Assistant is down. Only the breaker guarantees that nothing turns on, so a winter lock is still an open item (see [Open questions](#open-questions)).
 
